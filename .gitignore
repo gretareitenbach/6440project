@@ -1,0 +1,16 @@
+# Build output
+build/
+external/install/
+external/build/
+*.exe
+*.o
+*.obj
+preview_city
+
+# Local / generated files
+imgui.ini
+timing.csv
+previews/
+.vs/
+.vscode/
+.DS_Store
