@@ -1,4 +1,5 @@
 # 6.4400 Final Project: Procedural City Generation
+(ReadMe created by Claude Code)
 
 Greta Reitenbach and Karsten Skildheim
 
@@ -8,8 +9,6 @@ along the roads, rendered with the course's GLOO framework (Phong shading +
 shadow mapping from assignment 5).
 
 ## Build and run
-
-Same as the assignments:
 
 1. Open CMake-GUI. Source = this folder (the one with `CMakeLists.txt`),
    build = `build/citygen`.
