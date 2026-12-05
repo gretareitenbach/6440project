@@ -115,6 +115,7 @@ void Application::Tick(double delta_time, double current_time) {
 
   // Rendering scene and GUI.
   renderer_->Render(*scene_);
+  AfterRender();
   RenderGUI();
 
   glfwSwapBuffers(window_handle_);

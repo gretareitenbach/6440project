@@ -39,6 +39,14 @@ struct RoadSegment {
   ConstraintResult constraint;
 };
 
+// A maximal run of same-class segments joined end to end through nodes that
+// have exactly two roads. Chains are what we draw as splines.
+struct RoadChain {
+  std::vector<int> nodes;  // node indices in order
+  bool highway;
+  bool closed;             // loop (first node == last node, not repeated)
+};
+
 struct RejectedProposal {
   glm::vec2 a;
   glm::vec2 b;
@@ -82,6 +90,9 @@ class RoadNetwork {
   const std::vector<RejectedProposal>& GetRejected() const {
     return rejected_;
   }
+  // Groups segments into chains for spline rendering.
+  std::vector<RoadChain> BuildChains() const;
+
   const RoadStats& GetStats() const {
     return stats_;
   }

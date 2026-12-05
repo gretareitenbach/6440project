@@ -14,6 +14,7 @@
 #include "WaterMap.hpp"
 #include "RoadNetwork.hpp"
 #include "BuildingPlacer.hpp"
+#include "BuildingModels.hpp"
 
 namespace GLOO {
 // Display-only switches that do not change the generated city.
@@ -21,6 +22,8 @@ struct CityViewOptions {
   bool color_by_constraint = false;  // color each road by its local constraint
   bool show_rejected = false;        // draw proposals the constraints rejected
   bool show_buildings = true;
+  bool spline_roads = true;            // smooth Catmull-Rom roads
+  bool hierarchical_buildings = true;  // styled buildings vs. plain boxes
 };
 
 // Scene node that owns one generated city. Its children are:
@@ -49,6 +52,12 @@ class CityNode : public SceneNode {
   double GetSceneBuildMilliseconds() const {
     return scene_ms_;
   }
+  int GetStyleCount(BuildingStyle style) const {
+    return style_counts_[(int)style];
+  }
+  const CityParams& GetParams() const {
+    return params_;
+  }
 
   // Colors used by the "color by constraint" view (also shown in the GUI).
   static glm::vec3 ConstraintColor(ConstraintResult c);
@@ -60,6 +69,7 @@ class CityNode : public SceneNode {
   void BuildRoads();
   void BuildRejected();
   void BuildBuildingNodes();
+  void BuildHierarchicalBuildings();
   static std::shared_ptr<Material> MakeMaterial(const glm::vec3& color,
                                                 float specular,
                                                 float shininess);
@@ -75,6 +85,7 @@ class CityNode : public SceneNode {
   std::shared_ptr<VertexObject> unit_box_;
   std::vector<std::shared_ptr<Material>> building_materials_;
   double scene_ms_;
+  int style_counts_[(int)BuildingStyle::kCount];
 };
 }  // namespace GLOO
 

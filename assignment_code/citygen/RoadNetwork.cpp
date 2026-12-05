@@ -534,4 +534,59 @@ void RoadNetwork::Reject(const Proposal& p, RejectReason reason) {
   r.reason = reason;
   rejected_.push_back(r);
 }
+// ---------------------------------------------------------------------------
+// Chains for spline rendering
+// ---------------------------------------------------------------------------
+
+std::vector<RoadChain> RoadNetwork::BuildChains() const {
+  std::vector<RoadChain> chains;
+  std::vector<char> used(segments_.size(), 0);
+
+  // A node continues a chain if exactly two roads of the same class meet there.
+  auto passes_through = [&](int node) {
+    const std::vector<int>& adj = node_segments_[node];
+    return adj.size() == 2 &&
+           segments_[adj[0]].highway == segments_[adj[1]].highway;
+  };
+  auto walk = [&](int start_node, int first_seg) {
+    RoadChain chain;
+    chain.highway = segments_[first_seg].highway;
+    chain.closed = false;
+    chain.nodes.push_back(start_node);
+    int node = start_node, seg = first_seg;
+    while (true) {
+      used[seg] = 1;
+      const RoadSegment& s = segments_[seg];
+      node = (s.a == node) ? s.b : s.a;
+      if (node == start_node) {
+        chain.closed = true;  // came back around a loop
+        break;
+      }
+      chain.nodes.push_back(node);
+      if (!passes_through(node))
+        break;
+      const std::vector<int>& adj = node_segments_[node];
+      seg = (adj[0] == seg) ? adj[1] : adj[0];
+      if (used[seg])
+        break;
+    }
+    chains.push_back(chain);
+  };
+
+  // Open chains start at dead ends, junctions and class changes...
+  for (int n = 0; n < (int)nodes_.size(); n++) {
+    if (passes_through(n))
+      continue;
+    for (int seg : node_segments_[n]) {
+      if (!used[seg])
+        walk(n, seg);
+    }
+  }
+  // ...and whatever is left are closed loops.
+  for (int seg = 0; seg < (int)segments_.size(); seg++) {
+    if (!used[seg])
+      walk(segments_[seg].a, seg);
+  }
+  return chains;
+}
 }  // namespace GLOO

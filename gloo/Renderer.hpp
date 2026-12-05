@@ -7,6 +7,7 @@
 #include "shaders/PlainTextureShader.hpp"
 #include "gl_wrapper/Framebuffer.hpp"
 #include "shaders/ShadowShader.hpp"
+#include "shaders/SkyShader.hpp"
 
 #include <unordered_map>
 
@@ -34,6 +35,8 @@ class Renderer {
 
   void RenderTexturedQuad(const Texture& texture, bool is_depth) const;
   void DebugShadowMap() const;
+  void DrawSky() const;
+  std::unique_ptr<SkyShader> sky_shader_;
 
   std::unique_ptr<Texture> shadow_depth_tex_;
   std::unique_ptr<Framebuffer> shadow_framebuffer_;

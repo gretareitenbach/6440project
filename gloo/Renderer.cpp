@@ -32,6 +32,7 @@ Renderer::Renderer(Application& application) : application_(application) {
 
   shadow_shader_ = make_unique<ShadowShader>();
   plain_texture_shader_ = make_unique<PlainTextureShader>();
+  sky_shader_ = make_unique<SkyShader>();
   quad_ = PrimitiveFactory::CreateQuad();
 }
 
@@ -50,6 +51,7 @@ void Renderer::SetRenderingOptions() const {
 void Renderer::Render(const Scene& scene) const {
   SetRenderingOptions();
   RenderScene(scene);
+  DrawSky();
   // DebugShadowMap();  // (assignment 5 corner view; off for the city)
 }
 
@@ -208,5 +210,17 @@ void Renderer::DebugShadowMap() const {
   RenderTexturedQuad(*shadow_depth_tex_, true);
 
   glViewport(0, 0, window_size.x, window_size.y);
+}
+// Sky gradient behind the scene. Drawn after the (additive) lighting passes
+// with blending off, and only where the depth buffer is still empty.
+void Renderer::DrawSky() const {
+  GL_CHECK(glDepthMask(GL_FALSE));
+  GL_CHECK(glDisable(GL_BLEND));
+  GL_CHECK(glDepthFunc(GL_LEQUAL));
+  BindGuard shader_bg(sky_shader_.get());
+  sky_shader_->SetVertexObject(*quad_);
+  quad_->GetVertexArray().Render();
+  GL_CHECK(glDepthMask(GL_TRUE));
+  GL_CHECK(glEnable(GL_BLEND));
 }
 }  // namespace GLOO

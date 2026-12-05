@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
+#include <vector>
 
 #include "gloo/external.hpp"
 #include "gloo/InputManager.hpp"
@@ -21,6 +22,17 @@
 #include "WaterMap.hpp"
 #include "RoadNetwork.hpp"
 #include "BuildingPlacer.hpp"
+#include "SplineCameraNode.hpp"
+
+#include "stb_image_write.h"
+
+#ifdef _WIN32
+#include <direct.h>
+#define CITY_MKDIR(path) _mkdir(path)
+#else
+#include <sys/stat.h>
+#define CITY_MKDIR(path) mkdir(path, 0755)
+#endif
 
 namespace GLOO {
 CityGenApp::CityGenApp(const std::string& app_name, glm::ivec2 window_size)
@@ -30,7 +42,14 @@ CityGenApp::CityGenApp(const std::string& app_name, glm::ivec2 window_size)
       live_update_(true),
       show_gui_(true),
       sun_azimuth_(35.0f),
-      sun_elevation_(50.0f) {
+      sun_elevation_(50.0f),
+      orbit_camera_(nullptr),
+      fly_camera_(nullptr),
+      flythrough_(false),
+      recording_(false),
+      record_fps_(30),
+      record_frame_(0),
+      record_total_(0) {
 }
 
 void CityGenApp::SetupScene() {
@@ -42,8 +61,14 @@ void CityGenApp::SetupScene() {
   camera_node->GetTransform().SetRotation(glm::vec3(1.0f, 0.0f, 0.0f),
                                           ToRadian(55.0f));
   camera_node->Calibrate();
-  scene_->ActivateCamera(camera_node->GetComponentPtr<CameraComponent>());
+  orbit_camera_ = camera_node->GetComponentPtr<CameraComponent>();
+  scene_->ActivateCamera(orbit_camera_);
   root.AddChild(std::move(camera_node));
+
+  // Flythrough camera (inactive until toggled with F or the checkbox).
+  auto fly = make_unique<SplineCameraNode>();
+  fly_camera_ = fly.get();
+  root.AddChild(std::move(fly));
 
   // Ambient light so shadowed sides are not pitch black.
   auto ambient_light = std::make_shared<AmbientLight>();
@@ -67,6 +92,74 @@ void CityGenApp::SetupScene() {
 
 void CityGenApp::Regenerate() {
   city_node_->Regenerate(params_);
+  // Keep the flight path above the tallest towers for this city.
+  fly_camera_->BuildPath(params_.city_radius, 1.5f * params_.max_height);
+}
+
+void CityGenApp::SetFlythrough(bool on) {
+  flythrough_ = on;
+  scene_->ActivateCamera(on ? fly_camera_->GetComponentPtr<CameraComponent>()
+                            : orbit_camera_);
+}
+
+void CityGenApp::HandleFlythroughKey() {
+  static bool prev_released = true;
+  if (ImGui::GetIO().WantCaptureKeyboard) {
+    return;
+  }
+  if (InputManager::GetInstance().IsKeyPressed('F')) {
+    if (prev_released) {
+      SetFlythrough(!flythrough_);
+    }
+    prev_released = false;
+  } else if (InputManager::GetInstance().IsKeyReleased('F')) {
+    prev_released = true;
+  }
+}
+
+void CityGenApp::StartRecording() {
+  std::string results = GetProjectRootDir() + "results";
+  record_dir_ = results + "/frames";
+  CITY_MKDIR(results.c_str());
+  CITY_MKDIR(record_dir_.c_str());
+  record_total_ = (int)(fly_camera_->GetDuration() * record_fps_);
+  record_frame_ = 0;
+  recording_ = true;
+  SetFlythrough(true);
+  fly_camera_->SetPlaying(false);
+}
+
+// Called after the scene is drawn but before the GUI, so frames are clean.
+void CityGenApp::AfterRender() {
+  if (!recording_) {
+    return;
+  }
+  glm::ivec2 size = GetWindowSize();
+  std::vector<unsigned char> pixels((size_t)size.x * size.y * 3);
+  std::vector<unsigned char> flipped(pixels.size());
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, size.x, size.y, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+  size_t row = (size_t)size.x * 3;
+  for (int y = 0; y < size.y; y++) {  // OpenGL rows start at the bottom
+    std::copy(pixels.begin() + y * row, pixels.begin() + (y + 1) * row,
+              flipped.begin() + (size.y - 1 - y) * row);
+  }
+  char name[64];
+  snprintf(name, sizeof(name), "/frame_%05d.png", record_frame_);
+  stbi_write_png((record_dir_ + name).c_str(), size.x, size.y, 3,
+                 flipped.data(), (int)row);
+
+  record_frame_++;
+  if (record_frame_ >= record_total_) {
+    recording_ = false;
+    fly_camera_->SetPlaying(true);
+    std::ostringstream msg;
+    msg << "Saved " << record_total_ << " frames to " << record_dir_
+        << "\nMake a video with:\n  ffmpeg -framerate " << record_fps_
+        << " -i results/frames/frame_%05d.png -c:v libx264 -pix_fmt yuv420p"
+           " -crf 18 results/flythrough.mp4";
+    record_message_ = msg.str();
+  }
 }
 
 void CityGenApp::HandleHideKey() {
@@ -87,7 +180,13 @@ void CityGenApp::HandleHideKey() {
 }
 
 void CityGenApp::DrawGUI() {
+  if (recording_) {
+    // Frame-exact camera position for this frame; no GUI while recording.
+    fly_camera_->SetProgress((float)record_frame_ / (float)record_total_);
+    return;
+  }
   HandleHideKey();
+  HandleFlythroughKey();
   if (!show_gui_) {
     return;
   }
@@ -101,7 +200,7 @@ void CityGenApp::DrawGUI() {
   ImGui::Begin("City Generator");
   ImGui::TextWrapped(
       "Left-drag: rotate   Right-drag/scroll: zoom   Middle-drag: pan   "
-      "H: hide this panel");
+      "H: hide this panel   F: flythrough camera");
   ImGui::Separator();
 
   if (ImGui::CollapsingHeader("City", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -168,6 +267,15 @@ void CityGenApp::DrawGUI() {
       ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.0f, 1.0f), "  rejected: angle / overlap");
     }
     view_changed |= ImGui::Checkbox("Show buildings", &view.show_buildings);
+    ImGui::SameLine();
+    view_changed |= ImGui::Checkbox("Styled (hierarchical)", &view.hierarchical_buildings);
+    view_changed |= ImGui::Checkbox("Spline roads", &view.spline_roads);
+    if (view.hierarchical_buildings && view.show_buildings) {
+      ImGui::Text("  houses %d  apartments %d  towers %d",
+                  city_node_->GetStyleCount(BuildingStyle::House),
+                  city_node_->GetStyleCount(BuildingStyle::Apartment),
+                  city_node_->GetStyleCount(BuildingStyle::Tower));
+    }
     bool sun_changed = ImGui::SliderFloat("Sun azimuth", &sun_azimuth_, 0.0f, 360.0f, "%.0f deg");
     sun_changed |= ImGui::SliderFloat("Sun elevation", &sun_elevation_, 10.0f, 89.0f, "%.0f deg");
     if (sun_changed) {
@@ -204,6 +312,24 @@ void CityGenApp::DrawGUI() {
               rs.milliseconds, bs.milliseconds,
               city_node_->GetSceneBuildMilliseconds());
   ImGui::Text("%.0f FPS", ImGui::GetIO().Framerate);
+
+  if (ImGui::CollapsingHeader("Flythrough", ImGuiTreeNodeFlags_DefaultOpen)) {
+    bool fly = flythrough_;
+    if (ImGui::Checkbox("Flythrough camera (F)", &fly)) {
+      SetFlythrough(fly);
+    }
+    float duration = fly_camera_->GetDuration();
+    if (ImGui::SliderFloat("Loop length", &duration, 10.0f, 90.0f, "%.0f s")) {
+      fly_camera_->SetDuration(duration);
+    }
+    ImGui::SliderInt("Record FPS", &record_fps_, 24, 60);
+    if (ImGui::Button("Record flythrough frames")) {
+      StartRecording();
+    }
+    if (!record_message_.empty()) {
+      ImGui::TextWrapped("%s", record_message_.c_str());
+    }
+  }
 
   if (ImGui::CollapsingHeader("Benchmark (time vs. city size)")) {
     if (ImGui::Button("Run benchmark -> timing.csv")) {

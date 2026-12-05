@@ -24,6 +24,10 @@ class Application {
  protected:
   virtual void DrawGUI() {
   }
+  // Called after the scene is rendered and before the GUI is drawn (e.g. to
+  // read back the frame for recording).
+  virtual void AfterRender() {
+  }
   virtual void SetupScene() = 0;
   std::unique_ptr<Scene> scene_;
 

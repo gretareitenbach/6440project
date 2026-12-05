@@ -10,6 +10,8 @@
 namespace GLOO {
 class CityNode;
 class SunNode;
+class SplineCameraNode;
+class CameraComponent;
 
 class CityGenApp : public Application {
  public:
@@ -18,11 +20,15 @@ class CityGenApp : public Application {
 
  protected:
   void DrawGUI() override;
+  void AfterRender() override;
 
  private:
   void Regenerate();
   void RunBenchmark();
   void HandleHideKey();
+  void HandleFlythroughKey();
+  void SetFlythrough(bool on);
+  void StartRecording();
 
   CityParams params_;
   CityNode* city_node_;
@@ -33,6 +39,19 @@ class CityGenApp : public Application {
   float sun_azimuth_;
   float sun_elevation_;
   std::string benchmark_text_;
+
+  // Cameras: interactive orbit camera and the spline flythrough.
+  CameraComponent* orbit_camera_;
+  SplineCameraNode* fly_camera_;
+  bool flythrough_;
+
+  // Flythrough recording: one PNG per frame at a fixed frame rate.
+  bool recording_;
+  int record_fps_;
+  int record_frame_;
+  int record_total_;
+  std::string record_dir_;
+  std::string record_message_;
 };
 }  // namespace GLOO
 
